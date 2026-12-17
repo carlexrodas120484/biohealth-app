@@ -14,7 +14,7 @@ import { DetalleTurno } from './DetalleTurno';
 import { BadgeEstado, Cargando, Metrica, Modal } from './ui';
 import { IconoWhatsApp } from './Iconos';
 
-interface Resumen { turnos: number; confirmados: number; atendidos: number; pendientes: number; ausentes: number; cancelados: number; cobrado: number; senas: number }
+interface Resumen { turnos: number; confirmados: number; en_espera?: number; atendidos: number; pendientes: number; ausentes: number; cancelados: number; cobrado: number; senas: number }
 
 function saludo() {
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Asuncion', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
@@ -78,7 +78,7 @@ export function InicioVista() {
 
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-5 md:gap-3.5">
         <Metrica titulo="Turnos del día" valor={res.turnos} detalle={res.cancelados ? `${res.cancelados} cancelados` : undefined} />
-        <Metrica titulo="Confirmados" valor={res.confirmados} />
+        <Metrica titulo="Confirmados" valor={res.confirmados} detalle={res.en_espera ? `${res.en_espera} en sala de espera` : undefined} />
         <Metrica titulo="Atendidos" valor={res.atendidos} detalle={res.ausentes ? `${res.ausentes} ausentes` : undefined} />
         <Metrica titulo="Por confirmar" valor={res.pendientes} />
         {sesion.rol !== 'profesional' ? (

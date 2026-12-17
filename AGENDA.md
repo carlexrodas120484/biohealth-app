@@ -25,18 +25,33 @@ horario; un cobro liquidado no se puede modificar; cada rol ve sólo lo que le c
 | Rol en la agenda | Valor en `usuarios.rol` | Acceso |
 |---|---|---|
 | Administrador | `medico_titular` | Todo |
-| Secretaría | `recepcion` | Agenda, pacientes, cobros, WhatsApp y jornadas. Sin módulo clínico ni liquidación. |
-| Profesional | `medico_invitado` | Sólo su agenda, sus turnos (puede cambiar estado) y su liquidación. |
+| Secretaría | `recepcion` | Agenda, pacientes, cobros, caja, WhatsApp y jornadas. Sin datos clínicos, liquidaciones ni auditoría (bloqueado también en la base). |
+| Profesional | `medico_invitado` | Sólo su agenda, sus pacientes asignados (con turno suyo o registrados por él), sus cobros y su liquidación. No cambia precios ni registra cobros. |
 
 Se reutilizaron los roles que ya existían para no romper el módulo clínico.
+
+## Precios (Configuración → Servicios)
+
+- Cada servicio tiene nombre, profesional, especialidad, precio, duración, % profesional,
+  % BioHealth (= 100 − % profesional) y estado activo/inactivo.
+- **Un cambio de precio o de % se aplica sólo a turnos nuevos.** Cada turno guarda al agendarse
+  su precio final, el precio de lista y el %; cobros, caja y liquidaciones usan esos datos.
+- En *Nuevo turno* el precio y la duración se cargan del servicio. Administración y secretaría
+  pueden ajustar el precio de ese turno (queda marcado como ajuste y auditado); el profesional no.
+- Un servicio usado en turnos no se puede borrar: se desactiva. Todo cambio queda en
+  Configuración → Auditoría (quién, cuándo, valor anterior y nuevo).
+- Cobros: la suma de seña + pagos nunca supera el precio final del turno (la seña no se duplica).
+  *Cierre de caja* totaliza por método y compara el efectivo contado.
 
 ## Puesta en marcha (una sola vez)
 
 1. **Base de datos.** En Supabase → SQL Editor, pegá y ejecutá
    `supabase/migrations/20261217120000_agenda_medica.sql` (o `npx supabase db push`).
    Crea las tablas, las reglas de seguridad y precarga los 10 profesionales. Después ejecutá
-   `supabase/migrations/20261217150000_agenda_servicios_precios.sql`, que precarga los servicios
-   con sus precios (consultas, PAP y ecografías).
+   `supabase/migrations/20261217150000_agenda_servicios_precios.sql` y, por último,
+   `supabase/migrations/20261217160000_agenda_precios_historicos_auditoria_caja.sql`
+   (precio histórico por turno, sala de espera, cierres de caja, auditoría, Dra. Belén Caballero
+   y permisos por rol en la base). Las tres son idempotentes y no tocan históricos.
 2. **Variables en Vercel** (Settings → Environment Variables), además de las que ya tenés:
    - `SUPABASE_SERVICE_ROLE_KEY` — necesaria para crear usuarios desde Configuración → Usuarios.
    - `CRON_SECRET` — cualquier texto largo al azar; activa el recordatorio automático diario.
@@ -77,8 +92,9 @@ Se reutilizaron los roles que ya existían para no romper el módulo clínico.
 
 - `npm test` — incluye `tests/agenda/` (zona horaria America/Asuncion, guaraníes, WhatsApp,
   grilla de 30 min, saldos, recordatorios automáticos).
-- `supabase/tests/agenda_rls_test.sql` — reglas de seguridad y superposición sobre una base
-  de prueba vacía.
+- `supabase/tests/agenda_rls_test.sql` y `supabase/tests/agenda_precios_test.sql` — reglas de
+  seguridad, superposición, precios históricos, señas, saldos, caja, liquidación y auditoría
+  (36 verificaciones) sobre una base de prueba vacía.
 
 ## Notas
 
@@ -87,6 +103,8 @@ Se reutilizaron los roles que ya existían para no romper el módulo clínico.
   agenda: `0013_nutricion_control.sql` usa una función inexistente (ya corregido por 0021) y
   `20260909012000_resolver_alertas_seguridad_formulacion.sql` modifica la tabla
   `evaluaciones_seguridad_formulacion`, que ninguna migración crea.
-- La secretaría no ve el módulo clínico en la app, pero las reglas de base de datos de las
-  tablas clínicas existentes siguen siendo por consultorio (no por rol). Endurecerlas es un
-  cambio aparte del módulo clínico.
+- Las tablas clínicas con `paciente_id` quedan bloqueadas para secretaría y limitadas a pacientes
+  asignados para el profesional. Quedan pendientes, del módulo clínico previo: las columnas
+  clínicas dentro de `pacientes` (antecedentes, alergias, medicación), que secretaría todavía puede
+  leer por la API; las tablas hijas de `consultas` sin `paciente_id`; y `antecedentes` y
+  `medicacion_actual`, que no tienen Row Level Security activado.

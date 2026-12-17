@@ -18,4 +18,4 @@ export function db(): SupabaseClient {
 }
 
 export const SELECT_TURNO =
-  'id, profesional_id, paciente_id, servicio_id, inicio, fin, estado, motivo, notas, precio, confirmacion_enviada_at, recordatorio_enviado_at, pacientes(id, nombre, apellido, documento, telefono), pagos(id, monto, tipo, anulado, metodo)';
+  'id, profesional_id, paciente_id, servicio_id, inicio, fin, estado, motivo, notas, precio, precio_lista, porcentaje_profesional, confirmacion_enviada_at, recordatorio_enviado_at, pacientes(id, nombre, apellido, documento, telefono), pagos(id, monto, tipo, anulado, metodo, liquidacion_id)';

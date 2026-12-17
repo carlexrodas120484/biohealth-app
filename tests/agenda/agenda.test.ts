@@ -3,7 +3,7 @@ import { diaSemanaISO, fechaLarga, fechaPY, horaPY, instantePY, lunesDe, rangoDi
 import { gs, leerGs, mensajeError } from '@/lib/agenda/formato';
 import { linkWhatsApp, renderPlantilla, telefonoInternacional } from '@/lib/agenda/whatsapp';
 import { bloquesDelDia, generarSlots, profesionalesDelDia, textoHorario } from '@/lib/agenda/slots';
-import { saldoTurno, type Horario, type Jornada, type Profesional, type Turno } from '@/lib/agenda/tipos';
+import { repartir, saldoTurno, type Horario, type Jornada, type Profesional, type Turno } from '@/lib/agenda/tipos';
 
 describe('zona horaria America/Asuncion', () => {
   it('convierte hora de pared de Asunción a UTC (UTC-3)', () => {
@@ -71,7 +71,7 @@ const jornadas: Jornada[] = [
 ];
 const turno = (id: string, ini: string, fin: string, estado: Turno['estado'] = 'confirmado'): Turno => ({
   id, profesional_id: 'carlos', paciente_id: 'p', servicio_id: null, inicio: ini, fin, estado, motivo: null,
-  notas: null, precio: 150000, confirmacion_enviada_at: null, recordatorio_enviado_at: null,
+  notas: null, precio: 150000, precio_lista: 150000, porcentaje_profesional: 70, confirmacion_enviada_at: null, recordatorio_enviado_at: null,
 });
 
 describe('grilla de turnos de 30 minutos', () => {
@@ -108,13 +108,18 @@ describe('grilla de turnos de 30 minutos', () => {
 });
 
 describe('saldo del turno', () => {
-  it('descuenta seña y pagos, ignora anulados', () => {
+  it('descuenta seña y pagos una sola vez, ignora anulados', () => {
     expect(saldoTurno({
       precio: 150000,
       pagos: [
-        { id: '1', monto: 50000, tipo: 'sena', anulado: false, metodo: 'transferencia' },
-        { id: '2', monto: 100000, tipo: 'pago', anulado: true, metodo: 'efectivo' },
+        { id: '1', monto: 50000, tipo: 'sena', anulado: false, metodo: 'transferencia', liquidacion_id: null },
+        { id: '2', monto: 100000, tipo: 'pago', anulado: true, metodo: 'efectivo', liquidacion_id: null },
+        { id: '3', monto: 30000, tipo: 'pago', anulado: false, metodo: 'qr', liquidacion_id: null },
       ],
-    })).toEqual({ pagado: 50000, saldo: 100000 });
+    })).toEqual({ pagado: 80000, senas: 50000, saldo: 70000 });
+  });
+  it('reparte entre profesional y BioHealth', () => {
+    expect(repartir(200000, 70)).toEqual({ profesional: 140000, biohealth: 60000 });
+    expect(repartir(250000, 62.5)).toEqual({ profesional: 156250, biohealth: 93750 });
   });
 });

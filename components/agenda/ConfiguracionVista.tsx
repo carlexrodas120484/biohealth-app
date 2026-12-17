@@ -5,12 +5,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { db } from '@/lib/agenda/db';
 import { cargarCatalogo, cargarJornadas, invalidarCatalogo, type Catalogo } from '@/lib/agenda/datos';
 import { gs, leerGs, mensajeError } from '@/lib/agenda/formato';
-import { DIAS, fechaLarga, fechaPY, sumarDias } from '@/lib/agenda/tiempo';
-import type { ConfigAgenda, Horario, Jornada, Profesional, RolAgenda, Servicio } from '@/lib/agenda/tipos';
+import { DIAS, fechaCorta, fechaLarga, fechaPY, horaPY, sumarDias } from '@/lib/agenda/tiempo';
+import { repartir, type ConfigAgenda, type Horario, type Jornada, type Profesional, type RolAgenda, type Servicio } from '@/lib/agenda/tipos';
 import { useSesion } from './SesionContext';
 import { Aviso, Cargando, Modal, Titulo } from './ui';
 
-type Tab = 'profesionales' | 'jornadas' | 'servicios' | 'usuarios' | 'clinica';
+type Tab = 'profesionales' | 'jornadas' | 'servicios' | 'usuarios' | 'clinica' | 'auditoria';
 
 export function ConfiguracionVista() {
   const sesion = useSesion();
@@ -18,7 +18,7 @@ export function ConfiguracionVista() {
   const router = useRouter();
   const params = useSearchParams();
   const tabs: { id: Tab; label: string }[] = admin
-    ? [{ id: 'profesionales', label: 'Profesionales' }, { id: 'jornadas', label: 'Jornadas especiales' }, { id: 'servicios', label: 'Servicios' }, { id: 'usuarios', label: 'Usuarios' }, { id: 'clinica', label: 'Clínica y WhatsApp' }]
+    ? [{ id: 'profesionales', label: 'Profesionales' }, { id: 'jornadas', label: 'Jornadas especiales' }, { id: 'servicios', label: 'Servicios' }, { id: 'usuarios', label: 'Usuarios' }, { id: 'clinica', label: 'Clínica y WhatsApp' }, { id: 'auditoria', label: 'Auditoría' }]
     : [{ id: 'jornadas', label: 'Jornadas especiales' }, { id: 'profesionales', label: 'Horarios' }];
   const pedido = params.get('tab') as Tab | null;
   const tab: Tab = tabs.some(t => t.id === pedido) ? pedido! : tabs[0].id;
@@ -45,6 +45,7 @@ export function ConfiguracionVista() {
           {tab === 'servicios' && admin && <TabServicios cat={cat} onCambio={recargar} />}
           {tab === 'usuarios' && admin && <TabUsuarios cat={cat} onCambio={recargar} />}
           {tab === 'clinica' && admin && cat.config && <TabClinica config={cat.config} onCambio={recargar} />}
+          {tab === 'auditoria' && admin && <TabAuditoria cat={cat} />}
         </>
       )}
     </div>
@@ -251,92 +252,214 @@ function TabJornadas({ cat, editable }: { cat: Catalogo; editable: boolean }) {
 
 /* ============================ SERVICIOS ============================ */
 
+interface CambioAuditoria { id: number; registro_id: string; tabla: string; accion: string; cambios: Record<string, { antes?: unknown; despues?: unknown }>; usuario_nombre: string | null; created_at: string }
+
 function TabServicios({ cat, onCambio }: { cat: Catalogo; onCambio: () => void }) {
-  const vacio = { nombre: '', profesional_id: '', precio: '', duracion_min: '30', porcentaje: '' };
+  const vacio = { nombre: '', profesional_id: '', especialidad: '', precio: '', duracion_min: '30', pct: '70', activo: true };
   const [f, setF] = useState(vacio);
   const [editId, setEditId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [historial, setHistorial] = useState<CambioAuditoria[]>([]);
 
-  function editar(s: Servicio) {
+  async function editar(s: Servicio) {
     setEditId(s.id); setError(null); setOk(null);
-    setF({ nombre: s.nombre, profesional_id: s.profesional_id ?? '', precio: String(s.precio), duracion_min: String(s.duracion_min), porcentaje: s.porcentaje_profesional != null ? String(Number(s.porcentaje_profesional)) : '' });
+    setF({ nombre: s.nombre, profesional_id: s.profesional_id ?? '', especialidad: s.especialidad ?? '', precio: String(s.precio),
+      duracion_min: String(s.duracion_min), pct: String(Number(s.porcentaje_profesional)), activo: s.activo });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const { data } = await db().from('auditoria').select('*').eq('registro_id', s.id).order('created_at', { ascending: false }).limit(20);
+    setHistorial((data ?? []) as CambioAuditoria[]);
+  }
+  function nuevoPara(profId: string) {
+    const p = cat.profesionales.find(x => x.id === profId);
+    setEditId(null); setHistorial([]); setError(null); setOk(null);
+    setF({ ...vacio, profesional_id: profId, especialidad: p?.especialidad && !/por definir/i.test(p.especialidad) ? p.especialidad : '', pct: String(Number(p?.porcentaje_profesional ?? 70)) });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  function cancelar() { setEditId(null); setF(vacio); setError(null); }
+  function cancelar() { setEditId(null); setF(vacio); setError(null); setHistorial([]); }
 
+  const pct = Number(f.pct.replace(',', '.'));
   async function guardar(e: React.FormEvent) {
     e.preventDefault(); setError(null); setOk(null);
     if (!f.nombre.trim()) { setError('Escribí el nombre del servicio.'); return; }
+    if (!f.profesional_id) { setError('Elegí el profesional asignado.'); return; }
     if (leerGs(f.precio) <= 0) { setError('Ingresá el precio.'); return; }
-    const pct = f.porcentaje.trim() ? Number(f.porcentaje.replace(',', '.')) : null;
-    if (pct != null && !(pct >= 0 && pct <= 100)) { setError('El porcentaje debe estar entre 0 y 100.'); return; }
-    const datos = { nombre: f.nombre.trim(), profesional_id: f.profesional_id || null, precio: leerGs(f.precio), duracion_min: Number(f.duracion_min), porcentaje_profesional: pct };
+    if (!(pct >= 0 && pct <= 100)) { setError('El porcentaje debe estar entre 0 y 100.'); return; }
+    const datos = { nombre: f.nombre.trim(), profesional_id: f.profesional_id, especialidad: f.especialidad.trim(), precio: leerGs(f.precio),
+      duracion_min: Number(f.duracion_min), porcentaje_profesional: pct, activo: f.activo };
     const { error } = editId
       ? await db().from('servicios').update(datos).eq('id', editId)
       : await db().from('servicios').insert(datos);
     if (error) { setError(mensajeError(error)); return; }
-    setOk(editId ? 'Servicio actualizado. El nuevo precio se usa en los turnos que se agenden desde ahora.' : 'Servicio agregado.');
-    setEditId(null); setF(vacio); onCambio();
+    setOk(editId ? 'Servicio actualizado. El nuevo precio se aplica sólo a los turnos que se agenden desde ahora.' : 'Servicio creado.');
+    setEditId(null); setF(vacio); setHistorial([]); onCambio();
   }
   async function alternar(s: Servicio) {
-    await db().from('servicios').update({ activo: !s.activo }).eq('id', s.id); onCambio();
+    const { error } = await db().from('servicios').update({ activo: !s.activo }).eq('id', s.id);
+    if (error) setError(mensajeError(error)); else onCambio();
+  }
+  async function borrar(s: Servicio) {
+    if (!confirm(`¿Borrar "${s.nombre}"? Sólo se puede si nunca se usó en un turno.`)) return;
+    const { error } = await db().from('servicios').delete().eq('id', s.id);
+    if (error) setError(mensajeError(error)); else { setOk('Servicio borrado.'); onCambio(); }
   }
 
-  const grupos = [
-    ...cat.profesionales.map(p => ({ id: p.id as string | null, nombre: p.nombre, consulta: p.precio_consulta })),
-    { id: null, nombre: 'Todos los profesionales', consulta: null as number | null },
-  ].map(g => ({ ...g, servicios: cat.servicios.filter(s => s.profesional_id === g.id) })).filter(g => g.servicios.length);
+  const grupos = cat.profesionales
+    .map(p => ({ prof: p, servicios: cat.servicios.filter(s => s.profesional_id === p.id) }));
+  const generales = cat.servicios.filter(s => !s.profesional_id);
+  const fmtValor = (k: string, v: unknown) => v == null ? '—' : k === 'precio' ? gs(Number(v)) : k === 'porcentaje_profesional' ? `${Number(v)} %` : k === 'activo' ? (v ? 'activo' : 'inactivo') : String(v);
+  const ETIQ: Record<string, string> = { precio: 'Precio', porcentaje_profesional: '% profesional', duracion_min: 'Duración', activo: 'Estado', nombre: 'Nombre', especialidad: 'Especialidad', profesional_id: 'Profesional' };
 
   return (
-    <div className="grid gap-5 md:grid-cols-[1fr_1.3fr]">
-      <form onSubmit={guardar} className="tarjeta h-fit space-y-3 p-4 md:sticky md:top-6">
-        <p className="text-[14px] font-medium text-grafito-deep">{editId ? 'Editar servicio' : 'Nuevo servicio'}</p>
-        {!editId && <p className="text-[12.5px] text-grafito-mid">Prestaciones con precio propio (consultas, PAP, ecografías…). Al elegirlas en un turno se carga su precio automáticamente.</p>}
-        <label className="block"><span className="etiqueta">Nombre</span><input className="campo" placeholder="Ej. Ecografía renal" value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} /></label>
-        <label className="block"><span className="etiqueta">Profesional</span>
-          <select className="campo" value={f.profesional_id} onChange={e => setF({ ...f, profesional_id: e.target.value })}>
-            <option value="">Todos los profesionales</option>
-            {cat.profesionales.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-          </select>
-        </label>
-        <div className="grid grid-cols-3 gap-2">
-          <label><span className="etiqueta">Precio (Gs.)</span><input className="campo" inputMode="numeric" value={f.precio ? leerGs(f.precio).toLocaleString('es-PY') : ''} onChange={e => setF({ ...f, precio: e.target.value })} /></label>
-          <label><span className="etiqueta">Duración</span>
-            <select className="campo" value={f.duracion_min} onChange={e => setF({ ...f, duracion_min: e.target.value })}>
-              {[15, 20, 30, 40, 45, 60, 90, 120].map(m => <option key={m} value={m}>{m} min</option>)}
-            </select>
-          </label>
-          <label><span className="etiqueta">% prof.</span><input className="campo" inputMode="decimal" placeholder="del prof." value={f.porcentaje} onChange={e => setF({ ...f, porcentaje: e.target.value })} /></label>
-        </div>
-        {error && <Aviso>{error}</Aviso>}
-        {ok && <Aviso tipo="ok">{ok}</Aviso>}
-        <div className="flex gap-2">
-          {editId && <button type="button" onClick={cancelar} className="btn-borde flex-1">Cancelar</button>}
-          <button className="btn-primario flex-1">{editId ? 'Guardar cambios' : 'Agregar servicio'}</button>
-        </div>
-      </form>
-      <div className="space-y-4">
-        {grupos.length === 0 && <div className="tarjeta px-5 py-8 text-center text-[13px] text-grafito-soft">Sin servicios: se usa el precio de consulta de cada profesional.</div>}
-        {grupos.map(g => (
-          <div key={g.id ?? 'todos'}>
-            <p className="mb-1.5 text-[13px] font-medium text-grafito-deep">{g.nombre}{g.consulta != null && <span className="font-normal text-grafito-soft"> · consulta general {gs(g.consulta)}</span>}</p>
-            <ul className="tarjeta divide-y divide-linea overflow-hidden">
-              {g.servicios.map(s => (
-                <li key={s.id} className={`flex items-center gap-3 px-4 py-3 ${s.activo ? '' : 'opacity-50'} ${editId === s.id ? 'bg-oro-wash' : ''}`}>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[13.5px] text-grafito-deep">{s.nombre}</span>
-                    <span className="block text-[12px] text-grafito-soft">{s.duracion_min} min{s.porcentaje_profesional != null ? ` · ${Number(s.porcentaje_profesional)}% prof.` : ''}{s.activo ? '' : ' · inactivo'}</span>
-                  </span>
-                  <span className="text-[14px] font-medium text-grafito-deep">{gs(s.precio)}</span>
-                  <button onClick={() => editar(s)} className="btn-borde px-2.5 py-1.5 text-[12px]">Editar</button>
-                  <button onClick={() => alternar(s)} className="text-[11.5px] text-grafito-soft underline">{s.activo ? 'Desactivar' : 'Activar'}</button>
+    <div className="grid gap-5 md:grid-cols-[1fr_1.35fr]">
+      <div className="h-fit space-y-3 md:sticky md:top-6">
+        <form onSubmit={guardar} className="tarjeta space-y-3 p-4">
+          <p className="text-[14px] font-medium text-grafito-deep">{editId ? 'Editar servicio' : 'Nuevo servicio'}</p>
+          <label className="block"><span className="etiqueta">Nombre del servicio</span><input className="campo" placeholder="Ej. Ecografía renal" value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} /></label>
+          <div className="grid grid-cols-2 gap-2">
+            <label><span className="etiqueta">Profesional asignado</span>
+              <select className="campo" value={f.profesional_id} onChange={e => setF({ ...f, profesional_id: e.target.value })}>
+                <option value="">Elegir…</option>
+                {cat.profesionales.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+              </select>
+            </label>
+            <label><span className="etiqueta">Especialidad</span><input className="campo" value={f.especialidad} onChange={e => setF({ ...f, especialidad: e.target.value })} /></label>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label><span className="etiqueta">Precio (Gs.)</span><input className="campo font-medium" inputMode="numeric" value={f.precio ? leerGs(f.precio).toLocaleString('es-PY') : ''} onChange={e => setF({ ...f, precio: e.target.value })} /></label>
+            <label><span className="etiqueta">Duración</span>
+              <select className="campo" value={f.duracion_min} onChange={e => setF({ ...f, duracion_min: e.target.value })}>
+                {[15, 20, 30, 40, 45, 60, 90, 120].map(m => <option key={m} value={m}>{m} minutos</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label><span className="etiqueta">% profesional</span><input className="campo" inputMode="decimal" value={f.pct} onChange={e => setF({ ...f, pct: e.target.value })} /></label>
+            <label><span className="etiqueta">% BioHealth</span><input className="campo" inputMode="decimal" value={Number.isFinite(pct) ? String(+(100 - pct).toFixed(2)) : ''} onChange={e => { const b = Number(e.target.value.replace(',', '.')); if (Number.isFinite(b)) setF({ ...f, pct: String(+(100 - b).toFixed(2)) }); }} /></label>
+          </div>
+          {leerGs(f.precio) > 0 && pct >= 0 && pct <= 100 && (
+            <p className="text-[11.5px] text-grafito-soft">Por cada {gs(leerGs(f.precio))}: profesional {gs(repartir(leerGs(f.precio), pct).profesional)} · BioHealth {gs(repartir(leerGs(f.precio), pct).biohealth)}</p>
+          )}
+          <label className="flex items-center gap-2.5 text-[13.5px]"><input type="checkbox" checked={f.activo} onChange={e => setF({ ...f, activo: e.target.checked })} className="h-4 w-4 accent-[#B08D3F]" /> Activo (se puede elegir al agendar)</label>
+          {error && <Aviso>{error}</Aviso>}
+          {ok && <Aviso tipo="ok">{ok}</Aviso>}
+          <div className="flex gap-2">
+            {(editId || f.profesional_id) && <button type="button" onClick={cancelar} className="btn-borde flex-1">Cancelar</button>}
+            <button className="btn-primario flex-1">{editId ? 'Guardar cambios' : 'Crear servicio'}</button>
+          </div>
+          <p className="text-[11px] text-grafito-soft">Los cambios de precio y porcentaje se aplican sólo a turnos nuevos: los turnos ya agendados, cobrados o liquidados conservan su precio histórico.</p>
+        </form>
+        {editId && historial.length > 0 && (
+          <div className="tarjeta p-4">
+            <p className="sobretitulo mb-2">Historial de cambios</p>
+            <ul className="space-y-2 text-[12px]">
+              {historial.map(h => (
+                <li key={h.id} className="border-b border-linea pb-2 last:border-none last:pb-0">
+                  <p className="text-grafito-soft">{fechaCorta(fechaPY(new Date(h.created_at)))} {horaPY(h.created_at)} · {h.usuario_nombre ?? '—'} · {h.accion}</p>
+                  {Object.entries(h.cambios).filter(([k]) => k !== 'profesional_id').map(([k, v]) => (
+                    <p key={k} className="text-grafito">{ETIQ[k] ?? k}: {h.accion === 'cambio' ? `${fmtValor(k, v.antes)} → ${fmtValor(k, v.despues)}` : fmtValor(k, v.despues ?? v.antes)}</p>
+                  ))}
                 </li>
               ))}
             </ul>
           </div>
-        ))}
+        )}
       </div>
+      <div className="space-y-4">
+        {grupos.map(({ prof, servicios: lista }) => (
+          <div key={prof.id}>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <p className="text-[13px] font-medium text-grafito-deep">
+                <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: prof.color }} />
+                {prof.nombre}<span className="font-normal text-grafito-soft"> · {prof.especialidad}</span>
+              </p>
+              <button onClick={() => nuevoPara(prof.id)} className="text-[12px] font-medium text-oro">+ Servicio</button>
+            </div>
+            {lista.length === 0 ? (
+              <p className="tarjeta px-4 py-3 text-[12.5px] text-grafito-soft">Sin servicios definidos: se agenda como consulta general a {gs(prof.precio_consulta)}.</p>
+            ) : (
+              <ul className="tarjeta divide-y divide-linea overflow-hidden">
+                {lista.map(s => (
+                  <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 ${editId === s.id ? 'bg-oro-wash' : ''}`}>
+                    <span className={`min-w-0 flex-1 ${s.activo ? '' : 'opacity-50'}`}>
+                      <span className="block text-[13.5px] text-grafito-deep">{s.nombre}{!s.activo && <span className="ml-1.5 rounded-full bg-estado-ausente-bg px-2 py-0.5 text-[10.5px] text-estado-ausente">Inactivo</span>}</span>
+                      <span className="block text-[11.5px] text-grafito-soft">{[s.especialidad, `${s.duracion_min} min`, `${Number(s.porcentaje_profesional)} % prof. · ${Number(s.porcentaje_biohealth ?? 100 - Number(s.porcentaje_profesional))} % BioHealth`].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    <span className={`text-[14px] font-medium text-grafito-deep ${s.activo ? '' : 'opacity-50'}`}>{gs(s.precio)}</span>
+                    <span className="flex gap-1.5">
+                      <button onClick={() => editar(s)} className="btn-borde px-2.5 py-1.5 text-[12px]">Editar</button>
+                      <button onClick={() => alternar(s)} className="btn-borde px-2.5 py-1.5 text-[12px]">{s.activo ? 'Desactivar' : 'Reactivar'}</button>
+                      <button onClick={() => borrar(s)} className="rounded-lg px-2 py-1.5 text-[12px] text-grafito-soft hover:text-estado-cancelado" aria-label="Borrar">Borrar</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+        {generales.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-[13px] font-medium text-grafito-deep">Sin profesional asignado</p>
+            <ul className="tarjeta divide-y divide-linea overflow-hidden">
+              {generales.map(s => (
+                <li key={s.id} className="flex items-center gap-3 px-4 py-3">
+                  <span className="min-w-0 flex-1 text-[13.5px]">{s.nombre}</span>
+                  <span className="text-[14px] font-medium">{gs(s.precio)}</span>
+                  <button onClick={() => editar(s)} className="btn-borde px-2.5 py-1.5 text-[12px]">Editar</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================ AUDITORÍA ============================ */
+
+function TabAuditoria({ cat }: { cat: Catalogo }) {
+  const [tabla, setTabla] = useState('');
+  const [filas, setFilas] = useState<CambioAuditoria[] | null>(null);
+  useEffect(() => {
+    let q = db().from('auditoria').select('*').order('created_at', { ascending: false }).limit(200);
+    if (tabla) q = q.eq('tabla', tabla);
+    q.then(({ data }) => setFilas((data ?? []) as CambioAuditoria[]));
+  }, [tabla]);
+  const TABLAS: Record<string, string> = { servicios: 'Servicios y precios', profesionales: 'Profesionales', turnos: 'Turnos', pagos: 'Cobros', liquidaciones: 'Liquidaciones', cierres_caja: 'Cierres de caja' };
+  const prof = (id: unknown) => cat.profesionales.find(p => p.id === id)?.nombre;
+  const valor = (k: string, v: unknown): string => {
+    if (v == null) return '—';
+    if (['precio', 'precio_lista', 'monto', 'precio_consulta', 'total', 'total_cobrado', 'monto_profesional', 'efectivo_contado', 'efectivo_sistema', 'diferencia'].includes(k)) return gs(Number(v));
+    if (k === 'profesional_id') return prof(v) ?? '—';
+    if (k === 'inicio') return `${fechaCorta(fechaPY(new Date(String(v))))} ${horaPY(String(v))}`;
+    if (typeof v === 'boolean') return v ? 'sí' : 'no';
+    if (/_id$/.test(k)) return '…' + String(v).slice(-4);
+    return String(v);
+  };
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <select className="campo w-auto py-2" value={tabla} onChange={e => setTabla(e.target.value)}>
+          <option value="">Todos los cambios</option>
+          {Object.entries(TABLAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <p className="text-[12px] text-grafito-soft">Registro automático e inalterable: quién, cuándo, valor anterior y nuevo.</p>
+      </div>
+      {!filas ? <Cargando /> : filas.length === 0 ? <div className="tarjeta px-5 py-8 text-center text-[13px] text-grafito-soft">Sin cambios registrados.</div> : (
+        <ul className="tarjeta divide-y divide-linea overflow-hidden">
+          {filas.map(h => (
+            <li key={h.id} className="px-4 py-2.5 text-[12.5px]">
+              <p className="text-grafito-soft">
+                {fechaCorta(fechaPY(new Date(h.created_at)))} {horaPY(h.created_at)} · <b className="font-medium text-grafito">{h.usuario_nombre ?? '—'}</b> · {TABLAS[h.tabla] ?? h.tabla} · {h.accion}
+              </p>
+              <p className="text-grafito">
+                {Object.entries(h.cambios).map(([k, v]) => h.accion === 'cambio' ? `${k}: ${valor(k, v.antes)} → ${valor(k, v.despues)}` : `${k}: ${valor(k, v.despues ?? v.antes)}`).join(' · ')}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

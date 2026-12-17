@@ -55,7 +55,7 @@ export function BadgeEstado({ estado, pequeno }: { estado: EstadoTurno | 'libre'
 export function Leyenda() {
   return (
     <div className="flex flex-wrap gap-1.5">
-      {(['libre', 'por_confirmar', 'confirmado', 'atendido', 'ausente', 'cancelado'] as const).map(k => (
+      {(['libre', 'por_confirmar', 'confirmado', 'en_espera', 'atendido', 'ausente', 'cancelado'] as const).map(k => (
         <BadgeEstado key={k} estado={k} pequeno />
       ))}
     </div>

@@ -41,6 +41,8 @@ export function NuevoTurno({
   const duracion = servicio ? servicio.duracion_min : profesional.duracion_min;
   const [precioTexto, setPrecioTexto] = useState(String(servicioInicial ? servicioInicial.precio : profesional.precio_consulta));
   const precio = leerGs(precioTexto);
+  const precioLista = servicio ? servicio.precio : profesional.precio_consulta;
+  const staff = sesion.rol !== 'profesional';
 
   /** Al elegir el servicio se carga su precio (se puede ajustar a mano) */
   function elegirServicio(id: string) {
@@ -91,7 +93,8 @@ export function NuevoTurno({
         inicio: inicioISO,
         estado,
         motivo: motivo.trim() || null,
-        precio,
+        // el precio final queda guardado en el turno; la base lo valida por rol
+        precio: staff ? precio : null,
       });
       if (error) throw error;
       onCreado();
@@ -159,11 +162,25 @@ export function NuevoTurno({
         </label>
       )}
 
-      <label className="block">
-        <span className="etiqueta">Precio (Gs.)</span>
-        <input className="campo font-medium" inputMode="numeric" value={precio ? precio.toLocaleString('es-PY') : ''}
-          onChange={e => setPrecioTexto(e.target.value)} placeholder="0" />
-      </label>
+      <div className="grid grid-cols-[1fr_auto] gap-2.5">
+        <label className="block">
+          <span className="etiqueta">Precio (Gs.){precio !== precioLista ? ' · ajuste excepcional' : ''}</span>
+          <input className={`campo font-medium ${precio !== precioLista ? 'border-oro bg-oro-wash' : ''}`} inputMode="numeric"
+            value={precio ? precio.toLocaleString('es-PY') : precioTexto === '' ? '' : '0'} readOnly={!staff}
+            onChange={e => setPrecioTexto(e.target.value)} placeholder="0" />
+        </label>
+        <div className="block">
+          <span className="etiqueta">Duración</span>
+          <p className="rounded-lg border border-linea bg-crema px-3 py-2.5 text-grafito-mid">{duracion} min</p>
+        </div>
+      </div>
+      {precio !== precioLista && (
+        <p className="-mt-2 text-[11.5px] text-grafito-soft">
+          Precio del servicio: {gs(precioLista)}. El turno guarda {gs(precio)} como precio final.{' '}
+          <button type="button" className="underline" onClick={() => setPrecioTexto(String(precioLista))}>Volver al precio del servicio</button>
+        </p>
+      )}
+      {duracion > 30 && <p className="-mt-2 text-[11.5px] text-grafito-soft">Ocupa {Math.ceil(duracion / 30)} horarios de 30 min en la agenda.</p>}
 
       <label className="block">
         <span className="etiqueta">Motivo</span>

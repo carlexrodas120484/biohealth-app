@@ -13,6 +13,7 @@ import { IconoWhatsApp } from './Iconos';
 
 const ACCIONES: { estado: EstadoTurno; label: string }[] = [
   { estado: 'confirmado', label: 'Confirmado' },
+  { estado: 'en_espera', label: 'En sala de espera' },
   { estado: 'atendido', label: 'Atendido' },
   { estado: 'ausente', label: 'Ausente' },
   { estado: 'por_confirmar', label: 'Por confirmar' },
@@ -27,7 +28,10 @@ export function DetalleTurno({
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const { pagado, saldo } = saldoTurno(turno);
+  const { pagado, senas, saldo } = saldoTurno(turno);
+  const liquidado = (turno.pagos ?? []).some(p => !p.anulado && p.liquidacion_id);
+  const [editPrecio, setEditPrecio] = useState(false);
+  const [nuevoPrecio, setNuevoPrecio] = useState(String(turno.precio));
   const [cobro, setCobro] = useState({ monto: saldo ? String(saldo) : '', metodo: 'efectivo' as MetodoPago, tipo: (pagado === 0 && turno.estado !== 'atendido' ? 'sena' : 'pago') as 'sena' | 'pago', referencia: '' });
   const [mostrarCobro, setMostrarCobro] = useState(false);
   const [reprogramar, setReprogramar] = useState(false);
@@ -93,7 +97,7 @@ export function DetalleTurno({
       {!cerrado && (
         <div>
           <span className="etiqueta">Cambiar estado</span>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {ACCIONES.map(a => (
               <button
                 key={a.estado} disabled={ocupado || turno.estado === a.estado}
@@ -125,22 +129,49 @@ export function DetalleTurno({
 
       {/* Cobro */}
       <div className="rounded-xl border border-linea p-3.5">
-        <div className="flex items-center justify-between text-[13px]">
+        <div className="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4">
           <div>
-            <p className="text-grafito-soft">Precio {gs(turno.precio)} · Pagado {gs(pagado)}</p>
-            <p className={`font-medium ${saldo > 0 ? 'text-estado-pendiente' : 'text-estado-confirmado'}`}>
-              {saldo > 0 ? `Saldo ${gs(saldo)}` : 'Sin saldo pendiente'}
-            </p>
+            <p className="text-grafito-soft">Precio</p>
+            <p className="text-[13.5px] font-medium text-grafito-deep">{gs(turno.precio)}</p>
           </div>
-          {staff && !mostrarCobro && (
-            <button onClick={() => setMostrarCobro(true)} className="btn-oro py-2 text-[12.5px]">Cobrar</button>
-          )}
+          <div><p className="text-grafito-soft">Seña</p><p className="text-[13.5px] text-grafito-deep">{gs(senas)}</p></div>
+          <div><p className="text-grafito-soft">Pagado</p><p className="text-[13.5px] text-grafito-deep">{gs(pagado)}</p></div>
+          <div>
+            <p className="text-grafito-soft">Saldo</p>
+            <p className={`text-[13.5px] font-medium ${saldo > 0 ? 'text-estado-pendiente' : 'text-estado-confirmado'}`}>{gs(saldo)}</p>
+          </div>
         </div>
+        {turno.precio_lista != null && Number(turno.precio_lista) !== Number(turno.precio) && (
+          <p className="mt-1.5 text-[11px] text-grafito-soft">Ajuste excepcional · precio del servicio al agendar: {gs(turno.precio_lista)}</p>
+        )}
         {(turno.pagos ?? []).filter(p => !p.anulado).length > 0 && (
-          <div className="mt-2 space-y-0.5 text-[11.5px] text-grafito-soft">
+          <div className="mt-2 space-y-0.5 border-t border-linea pt-2 text-[11.5px] text-grafito-mid">
             {(turno.pagos ?? []).filter(p => !p.anulado).map(p => (
-              <p key={p.id}>{p.tipo === 'sena' ? 'Seña' : 'Pago'} · {METODOS[p.metodo]} · {gs(p.monto)}</p>
+              <p key={p.id} className="flex justify-between"><span>{p.tipo === 'sena' ? 'Seña' : 'Pago'} · {METODOS[p.metodo]}{p.liquidacion_id ? ' · liquidado' : ''}</span><span>{gs(p.monto)}</span></p>
             ))}
+          </div>
+        )}
+        {staff && !mostrarCobro && !editPrecio && (
+          <div className="mt-3 flex gap-2">
+            {saldo > 0 && !cerrado && <button onClick={() => { setCobro(c => ({ ...c, monto: String(saldo), tipo: pagado === 0 && turno.estado !== 'atendido' ? 'sena' : 'pago' })); setMostrarCobro(true); }} className="btn-oro flex-1 py-2 text-[12.5px]">Cobrar</button>}
+            {!cerrado && !liquidado && (
+              <button onClick={() => { setNuevoPrecio(String(turno.precio)); setEditPrecio(true); }} className="btn-borde flex-1 py-2 text-[12.5px]">Ajustar precio</button>
+            )}
+          </div>
+        )}
+        {staff && editPrecio && (
+          <div className="mt-3 space-y-2 border-t border-linea pt-3">
+            <span className="etiqueta">Precio final de este turno (Gs.)</span>
+            <input className="campo text-[17px] font-medium" inputMode="numeric" autoFocus
+              value={leerGs(nuevoPrecio).toLocaleString('es-PY')} onChange={e => setNuevoPrecio(e.target.value)} />
+            <p className="text-[11px] text-grafito-soft">Sólo cambia este turno. El precio del servicio y los demás turnos no se modifican; queda registrado en auditoría.</p>
+            <div className="flex gap-2">
+              <button onClick={() => setEditPrecio(false)} className="btn-borde flex-1">Cancelar</button>
+              <button disabled={ocupado} className="btn-primario flex-1"
+                onClick={async () => { if (await ejecutar(() => db().from('turnos').update({ precio: leerGs(nuevoPrecio) }).eq('id', turno.id), 'Precio del turno actualizado.')) setEditPrecio(false); }}>
+                Guardar precio
+              </button>
+            </div>
           </div>
         )}
         {staff && mostrarCobro && (

@@ -44,6 +44,8 @@ export default {
           'pendiente-bg': '#F7EDD6',
           confirmado: '#3F6B3A',
           'confirmado-bg': '#E5EFE0',
+          espera: '#6B4E7A',
+          'espera-bg': '#EEE7F1',
           atendido: '#3A5568',
           'atendido-bg': '#E2E9EF',
           cancelado: '#9A3B30',

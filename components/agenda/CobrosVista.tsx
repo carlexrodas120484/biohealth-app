@@ -27,7 +27,7 @@ export function CobrosVista() {
   const sesion = useSesion();
   const staff = sesion.rol !== 'profesional';
   const [cat, setCat] = useState<Catalogo | null>(null);
-  const [vista, setVista] = useState<'cobros' | 'saldos'>('cobros');
+  const [vista, setVista] = useState<'cobros' | 'saldos' | 'caja'>('cobros');
   const [periodo, setPeriodo] = useState<Periodo>('hoy');
   const [desde, setDesde] = useState(fechaPY());
   const [hasta, setHasta] = useState(fechaPY());
@@ -73,10 +73,10 @@ export function CobrosVista() {
       />
 
       {staff && (
-        <Segmentado className="mb-4 max-w-sm" opciones={[{ valor: 'cobros', label: 'Cobros' }, { valor: 'saldos', label: 'Saldos pendientes' }]} valor={vista} onCambio={setVista} />
+        <Segmentado className="mb-4 max-w-md" opciones={[{ valor: 'cobros', label: 'Cobros' }, { valor: 'saldos', label: 'Saldos' }, { valor: 'caja', label: 'Cierre de caja' }]} valor={vista} onCambio={setVista} />
       )}
 
-      {vista === 'cobros' ? (
+      {vista === 'caja' ? <CierreCaja onCambio={cargar} /> : vista === 'cobros' ? (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <div className="scroll-x flex gap-1.5">
@@ -120,11 +120,11 @@ export function CobrosVista() {
                       <span className={`block truncate text-[13.5px] text-grafito-deep ${p.anulado ? 'line-through' : ''}`}>{nombrePaciente(p.pacientes)}</span>
                       <span className="block truncate text-[11.5px] text-grafito-soft">
                         {prof(p.profesional_id)?.nombre} · {p.tipo === 'sena' ? 'Seña' : 'Pago'} · {METODOS[p.metodo]}{p.referencia ? ` · ${p.referencia}` : ''}
-                        {p.anulado ? ` · ANULADO${p.anulado_motivo ? `: ${p.anulado_motivo}` : ''}` : ''}{p.liquidacion_id ? ' · liquidado' : ''}
+                        {p.anulado ? ` · ANULADO${p.anulado_motivo ? `: ${p.anulado_motivo}` : ''}` : ''}{p.liquidacion_id ? ' · liquidado' : ''}{p.cierre_id ? ' · caja cerrada' : ''}
                       </span>
                     </span>
                     <span className="text-right text-[14px] font-medium text-grafito-deep">{gs(p.monto)}</span>
-                    {staff && !p.anulado && !p.liquidacion_id && (
+                    {staff && !p.anulado && !p.liquidacion_id && (!p.cierre_id || sesion.rol === 'admin') && (
                       <button onClick={() => setAnular(p)} className="rounded-lg px-2 py-1 text-[11.5px] text-grafito-soft hover:bg-estado-cancelado-bg hover:text-estado-cancelado">Anular</button>
                     )}
                   </li>
@@ -274,5 +274,80 @@ function NuevoCobro({ cat, onListo }: { cat: Catalogo; onListo: () => void }) {
       {error && <Aviso>{error}</Aviso>}
       <button disabled={guardando} className="btn-primario w-full py-3">{guardando ? 'Guardando…' : 'Registrar cobro'}</button>
     </form>
+  );
+}
+
+interface Caja { desde: string | null; cantidad: number; total: number; senas: number; efectivo: number; transferencia: number; tarjeta: number; qr: number }
+interface Cierre { id: string; total: number; cantidad: number; senas: number; por_metodo: Record<string, number>; efectivo_sistema: number; efectivo_contado: number | null; diferencia: number | null; notas: string | null; created_at: string }
+
+function CierreCaja({ onCambio }: { onCambio: () => void }) {
+  const [caja, setCaja] = useState<Caja | null>(null);
+  const [cierres, setCierres] = useState<Cierre[]>([]);
+  const [contado, setContado] = useState('');
+  const [notas, setNotas] = useState('');
+  const [msg, setMsg] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  const cargar = useCallback(async () => {
+    const s = db();
+    const [c, h] = await Promise.all([s.rpc('fn_caja_abierta'), s.from('cierres_caja').select('*').order('created_at', { ascending: false }).limit(30)]);
+    setCaja(c.data as Caja); setCierres((h.data ?? []) as Cierre[]);
+  }, []);
+  useEffect(() => { cargar(); }, [cargar]);
+
+  async function cerrar() {
+    if (!caja) return;
+    const efectivo = contado.trim() ? leerGs(contado) : null;
+    if (!confirm(`¿Cerrar caja con ${gs(caja.total)} en ${caja.cantidad} cobros?`)) return;
+    setOcupado(true); setMsg(null);
+    const { error } = await db().rpc('fn_cerrar_caja', { p_efectivo_contado: efectivo, p_notas: notas || null });
+    setOcupado(false);
+    if (error) { setMsg({ tipo: 'error', texto: mensajeError(error) }); return; }
+    setMsg({ tipo: 'ok', texto: 'Caja cerrada.' }); setContado(''); setNotas(''); cargar(); onCambio();
+  }
+
+  if (!caja) return <Cargando />;
+  const dif = contado.trim() ? leerGs(contado) - Number(caja.efectivo) : null;
+  return (
+    <div className="grid gap-5 md:grid-cols-[1fr_1.2fr]">
+      <div className="tarjeta h-fit space-y-3 p-4">
+        <p className="sobretitulo">Caja abierta</p>
+        <p className="text-[12.5px] text-grafito-soft">{caja.cantidad ? `${caja.cantidad} cobros desde ${fechaCorta(fechaPY(new Date(caja.desde!)))} ${horaPY(caja.desde!)}` : 'Sin cobros desde el último cierre.'}</p>
+        <p className="font-serif text-[34px] leading-none text-grafito-deep">{gs(caja.total)}</p>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
+          {(Object.keys(METODOS) as MetodoPago[]).map(m => (
+            <p key={m} className="flex justify-between"><span className="text-grafito-soft">{METODOS[m]}</span><span>{gs(caja[m])}</span></p>
+          ))}
+          <p className="col-span-2 flex justify-between border-t border-linea pt-1"><span className="text-grafito-soft">Incluye señas</span><span>{gs(caja.senas)}</span></p>
+        </div>
+        <label className="block"><span className="etiqueta">Efectivo contado en caja (opcional)</span>
+          <input className="campo" inputMode="numeric" value={contado ? leerGs(contado).toLocaleString('es-PY') : ''} onChange={e => setContado(e.target.value)} placeholder={leerGs(String(caja.efectivo)).toLocaleString('es-PY')} />
+        </label>
+        {dif !== null && <p className={`text-[12.5px] ${dif === 0 ? 'text-estado-confirmado' : 'text-estado-cancelado'}`}>{dif === 0 ? 'El efectivo coincide.' : `Diferencia: ${gs(dif)}`}</p>}
+        <input className="campo" placeholder="Notas (opcional)" value={notas} onChange={e => setNotas(e.target.value)} />
+        {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+        <button disabled={ocupado || !caja.cantidad} onClick={cerrar} className="btn-primario w-full py-3">Cerrar caja</button>
+      </div>
+      <div>
+        <p className="sobretitulo mb-2.5">Cierres anteriores</p>
+        {cierres.length === 0 ? <div className="tarjeta px-5 py-8 text-center text-[13px] text-grafito-soft">Todavía no hay cierres de caja.</div> : (
+          <ul className="tarjeta divide-y divide-linea overflow-hidden">
+            {cierres.map(c => (
+              <li key={c.id} className="px-4 py-3 text-[12.5px]">
+                <div className="flex justify-between gap-3">
+                  <span className="text-grafito-deep">{fechaCorta(fechaPY(new Date(c.created_at)))} {horaPY(c.created_at)} · {c.cantidad} cobros</span>
+                  <span className="text-[14px] font-medium text-grafito-deep">{gs(c.total)}</span>
+                </div>
+                <p className="text-grafito-soft">
+                  {(Object.keys(METODOS) as MetodoPago[]).map(m => `${METODOS[m]} ${gs(c.por_metodo?.[m] ?? 0)}`).join(' · ')}
+                  {c.diferencia != null ? ` · efectivo contado ${gs(c.efectivo_contado)} (${c.diferencia === 0 ? 'sin diferencia' : `diferencia ${gs(c.diferencia)}`})` : ''}
+                  {c.notas ? ` · ${c.notas}` : ''}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }

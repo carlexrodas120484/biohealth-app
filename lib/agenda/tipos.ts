@@ -1,4 +1,4 @@
-export type EstadoTurno = 'por_confirmar' | 'confirmado' | 'atendido' | 'cancelado' | 'ausente';
+export type EstadoTurno = 'por_confirmar' | 'confirmado' | 'en_espera' | 'atendido' | 'cancelado' | 'ausente';
 export type MetodoPago = 'efectivo' | 'transferencia' | 'tarjeta' | 'qr';
 export type RolAgenda = 'admin' | 'secretaria' | 'profesional';
 
@@ -40,7 +40,9 @@ export interface Servicio {
   nombre: string;
   precio: number;
   duracion_min: number;
-  porcentaje_profesional: number | null;
+  especialidad: string;
+  porcentaje_profesional: number;
+  porcentaje_biohealth: number;
   activo: boolean;
 }
 
@@ -66,6 +68,7 @@ export interface Pago {
   anulado: boolean;
   anulado_motivo: string | null;
   liquidacion_id: string | null;
+  cierre_id?: string | null;
 }
 
 export interface Turno {
@@ -79,10 +82,14 @@ export interface Turno {
   motivo: string | null;
   notas: string | null;
   precio: number;
+  /** precio del servicio al agendar (referencia del ajuste excepcional) */
+  precio_lista: number | null;
+  /** % del profesional congelado al agendar */
+  porcentaje_profesional: number | null;
   confirmacion_enviada_at: string | null;
   recordatorio_enviado_at: string | null;
   pacientes?: PacienteMini | null;
-  pagos?: Pick<Pago, 'id' | 'monto' | 'tipo' | 'anulado' | 'metodo'>[];
+  pagos?: Pick<Pago, 'id' | 'monto' | 'tipo' | 'anulado' | 'metodo' | 'liquidacion_id'>[];
 }
 
 export interface ConfigAgenda {
@@ -110,7 +117,15 @@ export interface Sesion {
 }
 
 /** Cobrado (sin anulados) y saldo de un turno */
-export function saldoTurno(t: Pick<Turno, 'precio' | 'pagos'>): { pagado: number; saldo: number } {
-  const pagado = (t.pagos ?? []).filter(p => !p.anulado).reduce((s, p) => s + Number(p.monto), 0);
-  return { pagado, saldo: Math.max(0, Number(t.precio) - pagado) };
+export function saldoTurno(t: Pick<Turno, 'precio' | 'pagos'>): { pagado: number; senas: number; saldo: number } {
+  const validos = (t.pagos ?? []).filter(p => !p.anulado);
+  const pagado = validos.reduce((s, p) => s + Number(p.monto), 0);
+  const senas = validos.filter(p => p.tipo === 'sena').reduce((s, p) => s + Number(p.monto), 0);
+  return { pagado, senas, saldo: Math.max(0, Number(t.precio) - pagado) };
+}
+
+/** Parte del profesional y de BioHealth sobre un monto, con el % indicado */
+export function repartir(monto: number, porcentajeProfesional: number): { profesional: number; biohealth: number } {
+  const profesional = Math.round((Number(monto) * Number(porcentajeProfesional)) / 100);
+  return { profesional, biohealth: Number(monto) - profesional };
 }
