@@ -1,0 +1,85 @@
+# Agenda médica — BioHealth – Medicina Avanzada
+
+Agenda para celular y computadora, integrada en la misma app y la misma base que el
+módulo clínico: **los pacientes son los mismos** (tabla `pacientes`) y los usuarios
+también (tabla `usuarios`). No se borró ni modificó ningún dato existente.
+
+## Módulos
+
+| Módulo | Qué hace |
+|---|---|
+| **Inicio** | Turnos del día, confirmados, atendidos, por confirmar y cobrado (con señas). Próximos turnos, quién atiende hoy, avisos pendientes de mañana. |
+| **Agenda** | Semana con botón por día, filtro por profesional, columna por profesional con turnos cada 30 min: libre, por confirmar, confirmado, atendido, ausente, cancelado. Tocar un horario libre abre el formulario rápido (buscar o registrar paciente). Tocar un turno: cambiar estado, WhatsApp, cobrar, reprogramar, cancelar. Se actualiza sola en todos los dispositivos. |
+| **Pacientes** | Búsqueda por nombre, cédula o teléfono. La ficha muestra historial de turnos, pagos y saldo pendiente, con botones Nuevo turno y WhatsApp. |
+| **Cobros** | Efectivo, transferencia, tarjeta, QR y señas. Totales por método y período, anulación con motivo (nunca se borra) y saldos pendientes. |
+| **WhatsApp** | Confirmación y recordatorio con un toque (mensaje listo para enviar), registro de lo enviado y recordatorio automático configurable (por defecto 24 h antes). |
+| **Liquidación** | Porcentaje por profesional o por servicio, vista previa del período, cierre de liquidación (congela los cobros incluidos) y marca de pagada. |
+| **Configuración** | Profesionales (especialidad, precio, duración, %, color, horario semanal), jornadas especiales por fecha, servicios, usuarios y roles, mensajes y WhatsApp. |
+
+**Reglas que cuida la base de datos** (no sólo la pantalla): no se pueden superponer
+dos turnos del mismo profesional ni del mismo paciente; los cancelados liberan el
+horario; un cobro liquidado no se puede modificar; cada rol ve sólo lo que le corresponde.
+
+## Roles
+
+| Rol en la agenda | Valor en `usuarios.rol` | Acceso |
+|---|---|---|
+| Administrador | `medico_titular` | Todo |
+| Secretaría | `recepcion` | Agenda, pacientes, cobros, WhatsApp y jornadas. Sin módulo clínico ni liquidación. |
+| Profesional | `medico_invitado` | Sólo su agenda, sus turnos (puede cambiar estado) y su liquidación. |
+
+Se reutilizaron los roles que ya existían para no romper el módulo clínico.
+
+## Puesta en marcha (una sola vez)
+
+1. **Base de datos.** En Supabase → SQL Editor, pegá y ejecutá
+   `supabase/migrations/20261217120000_agenda_medica.sql` (o `npx supabase db push`).
+   Crea las tablas, las reglas de seguridad y precarga los 10 profesionales.
+2. **Variables en Vercel** (Settings → Environment Variables), además de las que ya tenés:
+   - `SUPABASE_SERVICE_ROLE_KEY` — necesaria para crear usuarios desde Configuración → Usuarios.
+   - `CRON_SECRET` — cualquier texto largo al azar; activa el recordatorio automático diario.
+   - `WHATSAPP_TOKEN` — opcional, sólo si conectás la API de WhatsApp Business.
+3. **Publicar** esta rama (`agenda-medica`) en Vercel.
+4. **Revisar los datos precargados** en Configuración → Profesionales. Los horarios, precios
+   (Gs. 150.000), duración (30 min) y porcentajes (70 %) son valores iniciales para editar.
+   La Dra. Alesia Rivarola y el Dr. Charly Alcaraz no tienen horario fijo: se cargan con
+   *Jornadas especiales* en la fecha en que vienen. Las especialidades de Lic. Maira Barreto
+   y Mgter. Julia Jacquet quedaron "por definir".
+5. **Usuarios.** Tu usuario actual (médico titular) ya es Administrador. Creá a secretaría y
+   a los profesionales en Configuración → Usuarios, y vinculá cada profesional a su usuario.
+
+## Instalar en el celular (PWA)
+
+- **iPhone:** abrir la app en Safari → botón Compartir → *Agregar a inicio*.
+- **Android:** abrir en Chrome → menú ⋮ → *Instalar aplicación*.
+- **Computadora:** en Chrome/Edge, ícono de instalar en la barra de direcciones.
+
+## Recordatorios automáticos
+
+- Vercel ejecuta `/api/cron/recordatorios?modo=diario` todos los días a las 18:00 (Asunción)
+  y cubre los turnos hasta el final del día siguiente (`vercel.json`).
+- Sin API de WhatsApp Business, cada turno queda marcado en la sección WhatsApp como
+  "pendiente de envío manual" para mandarlo con un toque.
+- Con API: en Configuración → Clínica y WhatsApp cargá el *Phone number ID* y el nombre de una
+  plantilla aprobada por Meta con 4 variables en este orden: paciente, profesional, fecha, hora.
+- Para enviar exactamente N horas antes en vez de una vez al día, programá una llamada por hora
+  desde Supabase (pg_cron + pg_net) a `/api/cron/recordatorios` con el encabezado
+  `Authorization: Bearer <CRON_SECRET>`.
+
+## Pruebas
+
+- `npm test` — incluye `tests/agenda/` (zona horaria America/Asuncion, guaraníes, WhatsApp,
+  grilla de 30 min, saldos, recordatorios automáticos).
+- `supabase/tests/agenda_rls_test.sql` — reglas de seguridad y superposición sobre una base
+  de prueba vacía.
+
+## Notas
+
+- La tabla anterior `agenda_turnos` se dejó intacta; la agenda nueva usa `turnos`.
+- Al probar todas las migraciones desde cero se detectaron dos problemas previos, ajenos a la
+  agenda: `0013_nutricion_control.sql` usa una función inexistente (ya corregido por 0021) y
+  `20260909012000_resolver_alertas_seguridad_formulacion.sql` modifica la tabla
+  `evaluaciones_seguridad_formulacion`, que ninguna migración crea.
+- La secretaría no ve el módulo clínico en la app, pero las reglas de base de datos de las
+  tablas clínicas existentes siguen siendo por consultorio (no por rol). Endurecerlas es un
+  cambio aparte del módulo clínico.

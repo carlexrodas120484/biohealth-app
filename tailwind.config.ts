@@ -6,7 +6,7 @@ import type { Config } from 'tailwindcss';
  * dorado avaro, mismos colores de fase.
  */
 export default {
-  content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}'],
+  content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './lib/agenda/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
@@ -30,6 +30,26 @@ export default {
           target: '#3F5F7A',
           regenerate: '#6B4E7A',
           balance: '#8A8072',
+        },
+        // Agenda: blanco, beige, crema, dorado suave y gris oscuro
+        beige: '#E9DFCE',
+        grafito: {
+          DEFAULT: '#2F2E2C',
+          deep: '#1F1E1C',
+          mid: '#55524D',
+          soft: '#8A857D',
+        },
+        estado: {
+          pendiente: '#9A6B12',
+          'pendiente-bg': '#F7EDD6',
+          confirmado: '#3F6B3A',
+          'confirmado-bg': '#E5EFE0',
+          atendido: '#3A5568',
+          'atendido-bg': '#E2E9EF',
+          cancelado: '#9A3B30',
+          'cancelado-bg': '#F6E3DF',
+          ausente: '#6B6660',
+          'ausente-bg': '#ECEAE6',
         },
         linea: 'rgba(58,42,30,.11)',
         'linea-fuerte': 'rgba(58,42,30,.20)',

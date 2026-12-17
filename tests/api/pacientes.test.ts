@@ -73,6 +73,17 @@ describe('GET /api/pacientes', () => {
     expect(expresion.split(',').length).toBe(3); // exactamente 3 condiciones (nombre/apellido/documento)
   });
 
+  it('busca también por celular cuando el término son dígitos', async () => {
+    const { client, from } = crearSupabaseMock(USUARIO, [TENANT_ROW, { data: [], error: null }]);
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(client);
+
+    const res = await GET(new NextRequest(`http://localhost/api/pacientes?q=${encodeURIComponent('0981 111-222')}`));
+    expect(res.status).toBe(200);
+    const [expresion] = from.mock.results[1].value.or.mock.calls[0];
+    expect(expresion).toContain('telefono_digitos.like.%981111222%');
+    expect(expresion.split(',').length).toBe(4);
+  });
+
   it('no rompe con una búsqueda vacía tras sanitizar (solo símbolos)', async () => {
     const { client, from } = crearSupabaseMock(USUARIO, [TENANT_ROW, { data: [], error: null }]);
     (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(client);

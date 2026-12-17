@@ -7,3 +7,24 @@
 * {
   -webkit-font-smoothing: antialiased;
 }
+
+/* ---------- Agenda ---------- */
+html { -webkit-tap-highlight-color: transparent; }
+body { overscroll-behavior-y: none; }
+.pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+.pt-safe { padding-top: env(safe-area-inset-top); }
+.scroll-x { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.scroll-x::-webkit-scrollbar { display: none; }
+input, select, textarea { font-size: 16px; } /* evita el zoom automático en iPhone */
+@media (min-width: 768px) { input, select, textarea { font-size: 14px; } }
+@layer components {
+.campo { @apply w-full rounded-lg border border-linea-fuerte bg-white px-3 py-2.5 text-grafito placeholder:text-grafito-soft/70 focus:border-oro focus:outline-none focus:ring-2 focus:ring-oro/15; }
+.etiqueta { @apply mb-1 block text-[11.5px] font-medium text-grafito-soft; }
+.btn { @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2.5 text-[13.5px] font-medium transition active:scale-[.98] disabled:opacity-50; }
+.btn-primario { @apply btn bg-grafito text-white hover:bg-grafito-deep; }
+.btn-oro { @apply btn bg-oro text-white hover:bg-[#9C7B33]; }
+.btn-borde { @apply btn border border-linea-fuerte bg-white text-grafito hover:bg-crema; }
+.btn-wa { @apply btn bg-[#1F9D57] text-white hover:bg-[#188a4b]; }
+.tarjeta { @apply rounded-2xl border border-linea bg-white; }
+.sobretitulo { @apply text-[10px] font-semibold uppercase tracking-[0.18em] text-oro; }
+}

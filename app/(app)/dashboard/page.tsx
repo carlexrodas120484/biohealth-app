@@ -1,3 +1,4 @@
+import { fechaPY, horaPY, rangoDia } from '@/lib/agenda/tiempo';
 import { createClient } from '@/lib/supabase/server';
 
 export default async function DashboardPage() {
@@ -7,8 +8,17 @@ export default async function DashboardPage() {
   const { count: pacientesActivos } = await supabase
     .from('pacientes').select('*', { count: 'exact', head: true }).is('deleted_at', null);
 
-  const { data: turnosHoy } = await supabase
-    .from('agenda_turnos').select('*, pacientes(nombre)').eq('fecha', new Date().toISOString().slice(0, 10));
+  const hoyPY = fechaPY();
+  const { desde, hasta } = rangoDia(hoyPY);
+  const { data: turnosAgenda } = await (supabase as any)
+    .from('turnos').select('id, inicio, estado, motivo, pacientes(nombre, apellido), profesionales(nombre)')
+    .gte('inicio', desde).lt('inicio', hasta).neq('estado', 'cancelado').order('inicio');
+  const turnosHoy = (turnosAgenda ?? []).map((t: any) => ({
+    id: t.id,
+    hora: horaPY(t.inicio),
+    pacientes: { nombre: `${t.pacientes?.nombre ?? ''} ${t.pacientes?.apellido ?? ''}`.trim() },
+    tipo: t.motivo || t.profesionales?.nombre,
+  }));
 
   return (
     <div>

@@ -47,7 +47,7 @@ export function ListaPacientes({ pacientesIniciales }: { pacientesIniciales: Pac
         <input
           value={q}
           onChange={e => setQ(e.target.value)}
-          placeholder="Buscar por nombre, apellido o documento…"
+          placeholder="Buscar por nombre, cédula o teléfono…"
           className="flex-1 rounded-md border border-linea px-3.5 py-2.5 text-sm focus:border-oro-claro focus:outline-none focus:ring-2 focus:ring-oro/10"
         />
       </div>

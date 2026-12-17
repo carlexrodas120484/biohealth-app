@@ -36,9 +36,11 @@ export async function GET(req: NextRequest) {
   if (q) {
     const termino = sanitizarTermino(q);
     if (termino) {
-      consulta = consulta.or(
-        `nombre.ilike.%${termino}%,apellido.ilike.%${termino}%,documento.ilike.%${termino}%`
-      );
+      const condiciones = [`nombre.ilike.%${termino}%`, `apellido.ilike.%${termino}%`, `documento.ilike.%${termino}%`];
+      // búsqueda por celular sin importar espacios, guiones o el 0 inicial
+      const digitos = termino.replace(/\D/g, '').replace(/^0/, '');
+      if (digitos.length >= 3 && /^[\d\s+-]+$/.test(termino)) condiciones.push(`telefono_digitos.like.%${digitos}%`);
+      consulta = consulta.or(condiciones.join(','));
     }
   }
 
