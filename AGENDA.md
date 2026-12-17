@@ -34,14 +34,21 @@ Se reutilizaron los roles que ya existían para no romper el módulo clínico.
 
 1. **Base de datos.** En Supabase → SQL Editor, pegá y ejecutá
    `supabase/migrations/20261217120000_agenda_medica.sql` (o `npx supabase db push`).
-   Crea las tablas, las reglas de seguridad y precarga los 10 profesionales.
+   Crea las tablas, las reglas de seguridad y precarga los 10 profesionales. Después ejecutá
+   `supabase/migrations/20261217150000_agenda_servicios_precios.sql`, que precarga los servicios
+   con sus precios (consultas, PAP y ecografías).
 2. **Variables en Vercel** (Settings → Environment Variables), además de las que ya tenés:
    - `SUPABASE_SERVICE_ROLE_KEY` — necesaria para crear usuarios desde Configuración → Usuarios.
    - `CRON_SECRET` — cualquier texto largo al azar; activa el recordatorio automático diario.
    - `WHATSAPP_TOKEN` — opcional, sólo si conectás la API de WhatsApp Business.
 3. **Publicar** esta rama (`agenda-medica`) en Vercel.
-4. **Revisar los datos precargados** en Configuración → Profesionales. Los horarios, precios
-   (Gs. 150.000), duración (30 min) y porcentajes (70 %) son valores iniciales para editar.
+4. **Revisar los datos precargados** en Configuración → Profesionales y → Servicios. Los horarios,
+   duración (30 min) y porcentajes (70 %) son valores iniciales para editar. Precios precargados:
+   Dr. Carlos Rodas — consulta clínica Gs. 150.000, ortomolecular Gs. 250.000; Dra. Rosa Orrego —
+   psiquiátrica Gs. 200.000; Lic. Belén Rodas — nutricional Gs. 150.000; Dra. Tanya Ramírez —
+   ginecológica Gs. 150.000, PAP Gs. 160.000; Dr. Alan Bernal — ecografías ginecológica, obstétrica,
+   abdominal y renal Gs. 200.000, morfológica Gs. 250.000. Los demás profesionales: Gs. 150.000.
+   Al elegir un servicio en un turno se carga su precio, y se puede ajustar en ese turno.
    La Dra. Alesia Rivarola y el Dr. Charly Alcaraz no tienen horario fijo: se cargan con
    *Jornadas especiales* en la fecha en que vienen. Las especialidades de Lic. Maira Barreto
    y Mgter. Julia Jacquet quedaron "por definir".

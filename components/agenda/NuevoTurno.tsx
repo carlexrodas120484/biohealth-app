@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { db } from '@/lib/agenda/db';
-import { gs, mensajeError, nombrePaciente } from '@/lib/agenda/formato';
+import { gs, leerGs, mensajeError, nombrePaciente } from '@/lib/agenda/formato';
 import { fechaLarga } from '@/lib/agenda/tiempo';
 import type { EstadoTurno, PacienteMini, Profesional, Servicio } from '@/lib/agenda/tipos';
 import { useSesion } from './SesionContext';
@@ -24,18 +24,30 @@ export function NuevoTurno({
   const [modoNuevo, setModoNuevo] = useState(false);
   const [nuevo, setNuevo] = useState({ nombre: '', apellido: '', sexo: 'femenino', documento: '', telefono: '' });
   const [motivo, setMotivo] = useState('');
-  const [servicioId, setServicioId] = useState('');
+  const serviciosProf = useMemo(
+    () => servicios
+      .filter(s => s.activo && (!s.profesional_id || s.profesional_id === profesional.id))
+      .sort((a, b) => Number(!!b.profesional_id) - Number(!!a.profesional_id) || a.precio - b.precio || a.nombre.localeCompare(b.nombre)),
+    [servicios, profesional.id],
+  );
+  // si el profesional tiene una consulta propia cargada como servicio, se preselecciona
+  const servicioInicial = serviciosProf.find(s => s.profesional_id === profesional.id && /^consulta/i.test(s.nombre)) ?? null;
+  const [servicioId, setServicioId] = useState(servicioInicial?.id ?? '');
   const [estado, setEstado] = useState<EstadoTurno>('por_confirmar');
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
 
-  const serviciosProf = useMemo(
-    () => servicios.filter(s => s.activo && (!s.profesional_id || s.profesional_id === profesional.id)),
-    [servicios, profesional.id],
-  );
   const servicio = serviciosProf.find(s => s.id === servicioId);
-  const precio = servicio ? servicio.precio : profesional.precio_consulta;
   const duracion = servicio ? servicio.duracion_min : profesional.duracion_min;
+  const [precioTexto, setPrecioTexto] = useState(String(servicioInicial ? servicioInicial.precio : profesional.precio_consulta));
+  const precio = leerGs(precioTexto);
+
+  /** Al elegir el servicio se carga su precio (se puede ajustar a mano) */
+  function elegirServicio(id: string) {
+    setServicioId(id);
+    const s = serviciosProf.find(x => x.id === id);
+    setPrecioTexto(String(s ? s.precio : profesional.precio_consulta));
+  }
 
   function textoBusqueda(q: string) {
     // si no encuentra, precarga el formulario de paciente nuevo con lo escrito
@@ -138,14 +150,20 @@ export function NuevoTurno({
       {serviciosProf.length > 0 && (
         <label className="block">
           <span className="etiqueta">Servicio</span>
-          <select className="campo" value={servicioId} onChange={e => setServicioId(e.target.value)}>
-            <option value="">Consulta · {gs(profesional.precio_consulta)} · {profesional.duracion_min} min</option>
+          <select className="campo" value={servicioId} onChange={e => elegirServicio(e.target.value)}>
             {serviciosProf.map(s => (
               <option key={s.id} value={s.id}>{s.nombre} · {gs(s.precio)} · {s.duracion_min} min</option>
             ))}
+            <option value="">Consulta general · {gs(profesional.precio_consulta)} · {profesional.duracion_min} min</option>
           </select>
         </label>
       )}
+
+      <label className="block">
+        <span className="etiqueta">Precio (Gs.)</span>
+        <input className="campo font-medium" inputMode="numeric" value={precio ? precio.toLocaleString('es-PY') : ''}
+          onChange={e => setPrecioTexto(e.target.value)} placeholder="0" />
+      </label>
 
       <label className="block">
         <span className="etiqueta">Motivo</span>

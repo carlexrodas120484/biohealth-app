@@ -254,57 +254,88 @@ function TabJornadas({ cat, editable }: { cat: Catalogo; editable: boolean }) {
 function TabServicios({ cat, onCambio }: { cat: Catalogo; onCambio: () => void }) {
   const vacio = { nombre: '', profesional_id: '', precio: '', duracion_min: '30', porcentaje: '' };
   const [f, setF] = useState(vacio);
+  const [editId, setEditId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
 
-  async function agregar(e: React.FormEvent) {
-    e.preventDefault(); setError(null);
+  function editar(s: Servicio) {
+    setEditId(s.id); setError(null); setOk(null);
+    setF({ nombre: s.nombre, profesional_id: s.profesional_id ?? '', precio: String(s.precio), duracion_min: String(s.duracion_min), porcentaje: s.porcentaje_profesional != null ? String(Number(s.porcentaje_profesional)) : '' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function cancelar() { setEditId(null); setF(vacio); setError(null); }
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault(); setError(null); setOk(null);
     if (!f.nombre.trim()) { setError('Escribí el nombre del servicio.'); return; }
-    const { error } = await db().from('servicios').insert({
-      nombre: f.nombre.trim(), profesional_id: f.profesional_id || null, precio: leerGs(f.precio),
-      duracion_min: Number(f.duracion_min), porcentaje_profesional: f.porcentaje ? Number(f.porcentaje.replace(',', '.')) : null,
-    });
-    if (error) setError(mensajeError(error)); else { setF(vacio); onCambio(); }
+    if (leerGs(f.precio) <= 0) { setError('Ingresá el precio.'); return; }
+    const pct = f.porcentaje.trim() ? Number(f.porcentaje.replace(',', '.')) : null;
+    if (pct != null && !(pct >= 0 && pct <= 100)) { setError('El porcentaje debe estar entre 0 y 100.'); return; }
+    const datos = { nombre: f.nombre.trim(), profesional_id: f.profesional_id || null, precio: leerGs(f.precio), duracion_min: Number(f.duracion_min), porcentaje_profesional: pct };
+    const { error } = editId
+      ? await db().from('servicios').update(datos).eq('id', editId)
+      : await db().from('servicios').insert(datos);
+    if (error) { setError(mensajeError(error)); return; }
+    setOk(editId ? 'Servicio actualizado. El nuevo precio se usa en los turnos que se agenden desde ahora.' : 'Servicio agregado.');
+    setEditId(null); setF(vacio); onCambio();
   }
   async function alternar(s: Servicio) {
     await db().from('servicios').update({ activo: !s.activo }).eq('id', s.id); onCambio();
   }
-  const nombre = (id: string | null) => (id ? cat.profesionales.find(p => p.id === id)?.nombre : 'Todos los profesionales');
+
+  const grupos = [
+    ...cat.profesionales.map(p => ({ id: p.id as string | null, nombre: p.nombre, consulta: p.precio_consulta })),
+    { id: null, nombre: 'Todos los profesionales', consulta: null as number | null },
+  ].map(g => ({ ...g, servicios: cat.servicios.filter(s => s.profesional_id === g.id) })).filter(g => g.servicios.length);
 
   return (
-    <div className="grid gap-5 md:grid-cols-[1fr_1.2fr]">
-      <form onSubmit={agregar} className="tarjeta space-y-3 p-4">
-        <p className="text-[13px] text-grafito-mid">Prestaciones con precio o duración distintos a la consulta (ej. ecografía, ecocardiograma, control).</p>
-        <input className="campo" placeholder="Nombre del servicio" value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} />
-        <select className="campo" value={f.profesional_id} onChange={e => setF({ ...f, profesional_id: e.target.value })}>
-          <option value="">Todos los profesionales</option>
-          {cat.profesionales.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-        </select>
-        <div className="grid grid-cols-3 gap-2">
-          <input className="campo" inputMode="numeric" placeholder="Precio Gs." value={f.precio ? leerGs(f.precio).toLocaleString('es-PY') : ''} onChange={e => setF({ ...f, precio: e.target.value })} />
-          <select className="campo" value={f.duracion_min} onChange={e => setF({ ...f, duracion_min: e.target.value })}>
-            {[15, 20, 30, 40, 45, 60, 90, 120].map(m => <option key={m} value={m}>{m} min</option>)}
+    <div className="grid gap-5 md:grid-cols-[1fr_1.3fr]">
+      <form onSubmit={guardar} className="tarjeta h-fit space-y-3 p-4 md:sticky md:top-6">
+        <p className="text-[14px] font-medium text-grafito-deep">{editId ? 'Editar servicio' : 'Nuevo servicio'}</p>
+        {!editId && <p className="text-[12.5px] text-grafito-mid">Prestaciones con precio propio (consultas, PAP, ecografías…). Al elegirlas en un turno se carga su precio automáticamente.</p>}
+        <label className="block"><span className="etiqueta">Nombre</span><input className="campo" placeholder="Ej. Ecografía renal" value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} /></label>
+        <label className="block"><span className="etiqueta">Profesional</span>
+          <select className="campo" value={f.profesional_id} onChange={e => setF({ ...f, profesional_id: e.target.value })}>
+            <option value="">Todos los profesionales</option>
+            {cat.profesionales.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
           </select>
-          <input className="campo" inputMode="decimal" placeholder="% prof." value={f.porcentaje} onChange={e => setF({ ...f, porcentaje: e.target.value })} />
+        </label>
+        <div className="grid grid-cols-3 gap-2">
+          <label><span className="etiqueta">Precio (Gs.)</span><input className="campo" inputMode="numeric" value={f.precio ? leerGs(f.precio).toLocaleString('es-PY') : ''} onChange={e => setF({ ...f, precio: e.target.value })} /></label>
+          <label><span className="etiqueta">Duración</span>
+            <select className="campo" value={f.duracion_min} onChange={e => setF({ ...f, duracion_min: e.target.value })}>
+              {[15, 20, 30, 40, 45, 60, 90, 120].map(m => <option key={m} value={m}>{m} min</option>)}
+            </select>
+          </label>
+          <label><span className="etiqueta">% prof.</span><input className="campo" inputMode="decimal" placeholder="del prof." value={f.porcentaje} onChange={e => setF({ ...f, porcentaje: e.target.value })} /></label>
         </div>
         {error && <Aviso>{error}</Aviso>}
-        <button className="btn-primario w-full">Agregar servicio</button>
+        {ok && <Aviso tipo="ok">{ok}</Aviso>}
+        <div className="flex gap-2">
+          {editId && <button type="button" onClick={cancelar} className="btn-borde flex-1">Cancelar</button>}
+          <button className="btn-primario flex-1">{editId ? 'Guardar cambios' : 'Agregar servicio'}</button>
+        </div>
       </form>
-      <div>
-        {cat.servicios.length === 0 ? (
-          <div className="tarjeta px-5 py-8 text-center text-[13px] text-grafito-soft">Sin servicios: se usa el precio de consulta de cada profesional.</div>
-        ) : (
-          <ul className="tarjeta divide-y divide-linea overflow-hidden">
-            {cat.servicios.map(s => (
-              <li key={s.id} className={`flex items-center gap-3 px-4 py-3 ${s.activo ? '' : 'opacity-50'}`}>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] text-grafito-deep">{s.nombre}</span>
-                  <span className="block text-[12px] text-grafito-soft">{nombre(s.profesional_id)} · {gs(s.precio)} · {s.duracion_min} min{s.porcentaje_profesional != null ? ` · ${Number(s.porcentaje_profesional)}%` : ''}</span>
-                </span>
-                <button onClick={() => alternar(s)} className="text-[12px] text-grafito-soft underline">{s.activo ? 'Desactivar' : 'Activar'}</button>
-              </li>
-            ))}
-          </ul>
-        )}
+      <div className="space-y-4">
+        {grupos.length === 0 && <div className="tarjeta px-5 py-8 text-center text-[13px] text-grafito-soft">Sin servicios: se usa el precio de consulta de cada profesional.</div>}
+        {grupos.map(g => (
+          <div key={g.id ?? 'todos'}>
+            <p className="mb-1.5 text-[13px] font-medium text-grafito-deep">{g.nombre}{g.consulta != null && <span className="font-normal text-grafito-soft"> · consulta general {gs(g.consulta)}</span>}</p>
+            <ul className="tarjeta divide-y divide-linea overflow-hidden">
+              {g.servicios.map(s => (
+                <li key={s.id} className={`flex items-center gap-3 px-4 py-3 ${s.activo ? '' : 'opacity-50'} ${editId === s.id ? 'bg-oro-wash' : ''}`}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13.5px] text-grafito-deep">{s.nombre}</span>
+                    <span className="block text-[12px] text-grafito-soft">{s.duracion_min} min{s.porcentaje_profesional != null ? ` · ${Number(s.porcentaje_profesional)}% prof.` : ''}{s.activo ? '' : ' · inactivo'}</span>
+                  </span>
+                  <span className="text-[14px] font-medium text-grafito-deep">{gs(s.precio)}</span>
+                  <button onClick={() => editar(s)} className="btn-borde px-2.5 py-1.5 text-[12px]">Editar</button>
+                  <button onClick={() => alternar(s)} className="text-[11.5px] text-grafito-soft underline">{s.activo ? 'Desactivar' : 'Activar'}</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </div>
     </div>
   );
