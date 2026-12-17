@@ -285,6 +285,30 @@ begin
 end $$;
 reset role;
 
+-- ==================== CATÁLOGOS CLÍNICOS (biblioteca de activos, pesos IPT) ====================
+insert into ipt_pesos (tenant_id, ic, is_, rv, ev, cb, vigente) select tenant, 0.3, 0.25, 0.2, 0.15, 0.1, true from ctx;
+insert into ipt_pesos (tenant_id, ic, is_, rv, ev, cb, vigente) values ('11111111-1111-1111-1111-111111111111', 0.3, 0.25, 0.2, 0.15, 0.1, true);
+create or replace function pg_temp.catalogo() returns bigint language sql as $$
+  select (select count(*) from biblioteca_activos) + (select count(*) from ipt_pesos) $$;
+select pg_temp.como('00000000-0000-0000-0000-0000000000a1'); set role authenticated;
+do $$ begin if pg_temp.catalogo() <> 2 then raise exception 'FALLO: admin no lee biblioteca/IPT (%)', pg_temp.catalogo(); end if;
+  raise notice 'OK administrador lee biblioteca de activos y pesos IPT de su consultorio'; end $$;
+reset role; select pg_temp.como('00000000-0000-0000-0000-0000000000c2'); set role authenticated;
+do $$ begin if pg_temp.catalogo() <> 2 then raise exception 'FALLO: profesional no lee biblioteca/IPT'; end if;
+  raise notice 'OK profesional lee biblioteca de activos y pesos IPT'; end $$;
+do $$ begin
+  update ipt_pesos set ic = 0.9;
+  if found then raise exception 'FALLO: profesional modificó pesos IPT'; end if;
+  raise notice 'OK nadie modifica pesos IPT ni biblioteca desde la app';
+end $$;
+reset role; select pg_temp.como('00000000-0000-0000-0000-0000000000b1'); set role authenticated;
+do $$ begin if pg_temp.catalogo() <> 0 then raise exception 'FALLO: secretaría lee biblioteca/IPT'; end if;
+  raise notice 'OK secretaría no lee biblioteca de activos ni pesos IPT'; end $$;
+reset role; select pg_temp.como('00000000-0000-0000-0000-0000000000d1'); set role authenticated;
+do $$ begin if (select count(*) from ipt_pesos where tenant_id <> '11111111-1111-1111-1111-111111111111') + (select count(*) from biblioteca_activos) <> 0 then raise exception 'FALLO: otro consultorio lee catálogos ajenos'; end if;
+  raise notice 'OK otro consultorio no lee catálogos ajenos'; end $$;
+reset role;
+
 do $$ begin
   if exists (select 1 from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity) then
     raise exception 'FALLO: hay tablas públicas sin RLS';

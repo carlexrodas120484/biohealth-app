@@ -261,7 +261,7 @@ begin
       with check (bucket_id not in ('bioescaneres', 'laboratorios', 'estudios', 'documentos-clinicos', 'archivos-clinicos', 'recetas')
              or app_puede_ver_clinico_txt((storage.foldername(name))[2]))$p$;
     update storage.buckets set public = false
-      where id in ('bioescaneres', 'laboratorios', 'estudios', 'documentos-clinicos', 'archivos-clinicos', 'recetas');
+      where id in ('bioescaneres', 'laboratorios', 'estudios', 'documentos-clinicos', 'archivos-clinicos', 'recetas') and public;
   end if;
 end $$;
 

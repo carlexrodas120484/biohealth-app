@@ -103,16 +103,49 @@ Cambios de comportamiento a tener en cuenta:
 2. Corré las tres pruebas de `supabase/tests/`.
 3. Revisá el *Security Advisor* de Supabase.
 
+## Instalación en Supabase (archivo único)
+
+`BIOHEALTH_INSTALACION_FINAL.sql`, en la raíz del repositorio, reúne en orden las cinco migraciones de
+la agenda y la seguridad: `20261217120000`, `150000`, `160000`, `170000` y `180000`. Se regenera con
+`python3 scripts/generar_instalacion_final.py`.
+
+- Corre en una sola transacción. Ante cualquier error, se revierte entero y la base queda como estaba.
+- Antes de cambiar nada, verifica el esquema (tablas, columnas, roles, extensión `btree_gist` y nombres
+  en conflicto). Si algo no coincide, se detiene y lista los problemas.
+- Toma una huella de todas las tablas existentes y, al final, exige que los datos previos sigan
+  idénticos. Si no, revierte.
+- No borra ni sobrescribe datos, no elimina tablas ni columnas y no desactiva RLS.
+- Se puede ejecutar más de una vez: no duplica profesionales, servicios ni precios.
+- Registra las migraciones en `supabase_migrations.schema_migrations` (si esa tabla existe), para que
+  `supabase db push` no las repita.
+- Termina mostrando 10 verificaciones:
+  - las 9 primeras deben decir **OK**;
+  - la 9 (prueba real con una cuenta de secretaría) puede decir *OMITIDA* si no hay usuarios de
+    secretaría o si el editor no permite cambiar de rol;
+  - la 10 es informativa.
+
+### Respaldo y recuperación
+
+**Antes de instalar:**
+1. Revisá en Supabase → Database → Backups si tu plan ofrece respaldos o recuperación a un punto en el
+   tiempo (PITR), y confirmá que haya uno reciente.
+2. Hacé además un respaldo propio desde tu computadora, sin pegar la contraseña en ningún chat:
+   `pg_dump "<cadena de conexión de Supabase → Connect>" -Fc -f biohealth_antes_agenda.dump`
+   (o `npx supabase db dump -f biohealth_antes_agenda.sql`).
+3. Lo ideal: restaurar ese respaldo en un proyecto de prueba, ejecutar ahí primero el archivo final y
+   probar la app contra ese proyecto.
+
+**Si la instalación falla:** no hay que hacer nada. La transacción se revierte sola; leé el mensaje,
+corregí la causa y volvé a ejecutar.
+
+**Si se instaló pero hay que volver atrás:** restaurá el respaldo con `pg_restore` (o con la
+recuperación de Supabase) en un proyecto nuevo, verificá y recién entonces reemplazá. La app de
+producción no cambia mientras la rama `agenda-medica` no se publique.
+
 ## Puesta en marcha (una sola vez)
 
-1. **Base de datos.** En Supabase → SQL Editor, pegá y ejecutá
-   `supabase/migrations/20261217120000_agenda_medica.sql` (o `npx supabase db push`).
-   Crea las tablas, las reglas de seguridad y precarga los 10 profesionales. Después ejecutá
-   `supabase/migrations/20261217150000_agenda_servicios_precios.sql` y, por último,
-   `supabase/migrations/20261217160000_agenda_precios_historicos_auditoria_caja.sql`
-   (precio histórico por turno, sala de espera, cierres de caja, auditoría, Dra. Belén Caballero
-   y permisos por rol en la base), y `supabase/migrations/20261217170000_seguridad_clinica.sql`
-   (seguridad clínica). Todas son idempotentes y no tocan históricos.
+1. **Base de datos:** seguí la sección *Instalación en Supabase* de abajo, con el archivo único
+   `BIOHEALTH_INSTALACION_FINAL.sql` y con un respaldo previo.
 2. **Variables en Vercel** (Settings → Environment Variables), además de las que ya tenés:
    - `SUPABASE_SERVICE_ROLE_KEY` — necesaria para crear usuarios desde Configuración → Usuarios.
    - `CRON_SECRET` — cualquier texto largo al azar; activa el recordatorio automático diario.

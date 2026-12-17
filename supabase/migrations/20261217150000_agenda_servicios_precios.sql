@@ -17,7 +17,7 @@ begin
     ('Lic. Belén Rodas', 150000), ('Dra. Tanya Ramírez', 150000)
   ) v(prof, precio) loop
     update profesionales set precio_consulta = r.precio
-    where tenant_id = p_tenant and nombre = r.prof and precio_consulta = 150000;
+    where tenant_id = p_tenant and nombre = r.prof and precio_consulta = 150000 and precio_consulta <> r.precio;
   end loop;
 
   -- servicios con precio propio (las ecografías las realiza el Dr. Alan Bernal)
