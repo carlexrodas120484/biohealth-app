@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { PacienteSchema, mapearPacienteADB } from '@/lib/validation/paciente';
 import { resolverTenantId } from '@/lib/tenant';
+import { COLUMNAS_ADMINISTRATIVAS_PACIENTE, separarCamposClinicos } from '@/lib/pacientes/columnas';
 
 /**
  * Quita caracteres que rompen la sintaxis de `.or()` de PostgREST
@@ -85,9 +86,10 @@ export async function POST(req: NextRequest) {
   const tenant = await resolverTenantId(supabase, user.id);
   if ('error' in tenant) return tenant.error;
 
+  const { administrativo, clinico } = separarCamposClinicos(mapearPacienteADB(parsed.data));
   const { data, error } = await (supabase.from('pacientes') as any)
-    .insert({ tenant_id: tenant.tenantId, ...mapearPacienteADB(parsed.data) })
-    .select()
+    .insert({ tenant_id: tenant.tenantId, ...administrativo })
+    .select(COLUMNAS_ADMINISTRATIVAS_PACIENTE)
     .single();
 
   if (error) {
@@ -98,6 +100,13 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // Datos clínicos iniciales: sólo por la vista protegida (quien registra
+  // al paciente siendo médico queda autorizado; secretaría no escribe nada clínico)
+  if (data && Object.values(clinico).some(v => v != null && v !== '')) {
+    const r = await (supabase as any).from('pacientes_clinicos').update(clinico).eq('id', (data as { id: string }).id).select('*').maybeSingle();
+    if (r?.data) return NextResponse.json({ paciente: r.data }, { status: 201 });
   }
 
   return NextResponse.json({ paciente: data }, { status: 201 });

@@ -29,7 +29,7 @@ export async function obtenerContextoContraindicacionesPaciente(
   pacienteId: string
 ): Promise<PacienteContextoFormulacion | null> {
   const { data, error } = await supabase
-    .from('pacientes')
+    .from('pacientes_clinicos')
     .select('alergias, medicamentos_actuales, antecedentes_personales, antecedentes_familiares')
     .eq('id', pacienteId).eq('tenant_id', tenantId).is('deleted_at', null).maybeSingle();
 

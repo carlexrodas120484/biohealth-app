@@ -285,7 +285,9 @@ describe('documentos — aislamiento entre tenants', () => {
   it('la consulta de paciente siempre filtra por tenant_id además de RLS', async () => {
     const from = usarMock(USUARIO, [TENANT_ROW, PACIENTE_ROW, SIN_VERSION_PREVIA, NUTRICION_APROBADA, { data: null, error: null }]);
     await POST(postReq({ tipo: 'plan_nutricional' }), paramsCon(ID_VALIDO));
-    expect(from).toHaveBeenCalledWith('pacientes');
+    // los datos clínicos del paciente se leen sólo por la vista protegida
+    expect(from).toHaveBeenCalledWith('pacientes_clinicos');
+    expect(from).not.toHaveBeenCalledWith('pacientes');
   });
 });
 

@@ -6,7 +6,7 @@ export default async function DashboardPage() {
   const { data: { user } } = await supabase.auth.getUser();
 
   const { count: pacientesActivos } = await supabase
-    .from('pacientes').select('*', { count: 'exact', head: true }).is('deleted_at', null);
+    .from('pacientes').select('id', { count: 'exact', head: true }).is('deleted_at', null);
 
   const hoyPY = fechaPY();
   const { desde, hasta } = rangoDia(hoyPY);

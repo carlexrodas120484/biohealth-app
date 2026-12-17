@@ -211,3 +211,28 @@ describe('DELETE /api/pacientes/[id]', () => {
     expect(from).not.toHaveBeenCalled();
   });
 });
+
+describe('/api/pacientes/[id] — datos clínicos protegidos', () => {
+  it('sin acceso clínico (secretaría) devuelve sólo datos administrativos', async () => {
+    const administrativo = { id: '11111111-1111-4111-8111-111111111111', nombre: 'Ana', apellido: 'Pérez' };
+    const from = usarMock(USUARIO, [TENANT_ROW, { data: null, error: null }, { data: administrativo, error: null }]);
+    const res = await GET(new NextRequest('http://localhost/api/pacientes/x'), { params: Promise.resolve({ id: administrativo.id }) });
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.accesoClinico).toBe(false);
+    expect(body.paciente).toEqual(administrativo);
+    expect(from).toHaveBeenNthCalledWith(2, 'pacientes_clinicos');
+    expect(from).toHaveBeenNthCalledWith(3, 'pacientes');
+  });
+
+  it('nunca pide columnas clínicas a la tabla pacientes', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const { client, from } = crearSupabaseMock(USUARIO, [TENANT_ROW, { data: null, error: null }, { data: { id }, error: null }]);
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(client);
+    await GET(new NextRequest('http://localhost/api/pacientes/x'), { params: Promise.resolve({ id }) });
+    const [columnas] = from.mock.results[2].value.select.mock.calls[0];
+    for (const c of ['alergias', 'antecedentes_personales', 'medicamentos_actuales', 'motivo_consulta', 'observaciones', '*']) {
+      expect(columnas).not.toContain(c);
+    }
+  });
+});

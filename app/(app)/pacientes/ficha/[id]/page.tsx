@@ -3,8 +3,8 @@ import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { ConfirmarEliminar } from '@/components/pacientes/ConfirmarEliminar';
 import { HistorialPaciente } from '@/components/agenda/HistorialPaciente';
-import { obtenerSesion } from '@/lib/agenda/sesion';
 import { linkWhatsApp } from '@/lib/agenda/whatsapp';
+import { COLUMNAS_ADMINISTRATIVAS_PACIENTE } from '@/lib/pacientes/columnas';
 
 function calcularEdad(fechaNacimiento: string | null): string {
   if (!fechaNacimiento) return '—';
@@ -28,12 +28,15 @@ function Dato({ label, valor }: { label: string; valor: string | null | undefine
 export default async function FichaPacientePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
-  const { data: p } = await supabase.from('pacientes').select('*').eq('id', id).is('deleted_at', null).single();
+  // Datos clínicos sólo vía la vista protegida (administración / médico tratante)
+  const { data: completo } = await (supabase as any).from('pacientes_clinicos').select('*').eq('id', id).maybeSingle();
+  const { data: p } = completo
+    ? { data: completo }
+    : await (supabase as any).from('pacientes').select(COLUMNAS_ADMINISTRATIVAS_PACIENTE).eq('id', id).is('deleted_at', null).maybeSingle();
 
   if (!p) notFound();
   const pac = p as any;
-  const { sesion } = await obtenerSesion();
-  const clinico = sesion?.rol !== 'secretaria';
+  const clinico = !!completo;
   const wa = linkWhatsApp(pac.telefono, `Hola ${pac.nombre}, le escribimos de BioHealth – Medicina Avanzada.`);
 
   return (

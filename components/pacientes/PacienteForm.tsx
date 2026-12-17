@@ -14,7 +14,11 @@ interface PacienteFormProps {
   valoresIniciales?: Partial<PacienteFormValues>;
   onSubmit: (valores: PacienteFormValues) => Promise<{ error?: string } | void>;
   textoBoton: string;
+  /** false para secretaría: no muestra ni envía datos clínicos */
+  mostrarClinico?: boolean;
 }
+
+const CLAVES_CLINICAS = ['motivoConsulta', 'antecedentesPersonales', 'antecedentesFamiliares', 'medicamentosActuales', 'alergias', 'observaciones'] as const;
 
 function Campo({ label, children, obligatorio }: { label: string; children: React.ReactNode; obligatorio?: boolean }) {
   return (
@@ -29,7 +33,7 @@ function Campo({ label, children, obligatorio }: { label: string; children: Reac
 
 const inputCls = 'w-full rounded-md border border-linea px-3 py-2 text-sm focus:border-oro-claro focus:outline-none focus:ring-2 focus:ring-oro/10';
 
-export function PacienteForm({ valoresIniciales, onSubmit, textoBoton }: PacienteFormProps) {
+export function PacienteForm({ valoresIniciales, onSubmit, textoBoton, mostrarClinico = true }: PacienteFormProps) {
   const [v, setV] = useState<PacienteFormValues>({ ...VACIO, ...valoresIniciales } as PacienteFormValues);
   const [errores, setErrores] = useState<Partial<Record<keyof PacienteFormValues, string>>>({});
   const [enviando, setEnviando] = useState(false);
@@ -54,7 +58,9 @@ export function PacienteForm({ valoresIniciales, onSubmit, textoBoton }: Pacient
     setErrores({});
     setEnviando(true);
     try {
-      const resultado = await onSubmit(parsed.data);
+      const datos = { ...parsed.data };
+      if (!mostrarClinico) for (const k of CLAVES_CLINICAS) delete (datos as Record<string, unknown>)[k];
+      const resultado = await onSubmit(datos);
       if (resultado?.error) {
         setMensajeError(resultado.error);
       } else {
@@ -129,6 +135,7 @@ export function PacienteForm({ valoresIniciales, onSubmit, textoBoton }: Pacient
         </div>
       </section>
 
+      {mostrarClinico && (
       <section className="rounded-card border border-linea bg-white p-5">
         <p className="mb-4 text-[9.5px] font-semibold uppercase tracking-wider text-oro">Consulta y antecedentes</p>
         <div className="grid grid-cols-1 gap-4">
@@ -156,6 +163,7 @@ export function PacienteForm({ valoresIniciales, onSubmit, textoBoton }: Pacient
           </Campo>
         </div>
       </section>
+      )}
 
       <button
         type="submit"

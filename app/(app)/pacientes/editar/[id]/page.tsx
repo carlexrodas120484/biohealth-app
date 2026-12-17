@@ -11,6 +11,7 @@ export default function EditarPacientePage() {
   const router = useRouter();
   const [valores, setValores] = useState<Partial<PacienteFormValues> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accesoClinico, setAccesoClinico] = useState(false);
 
   useEffect(() => {
     fetch(`/api/pacientes/${id}`)
@@ -18,6 +19,7 @@ export default function EditarPacientePage() {
       .then(body => {
         if (!body.paciente) { setError('Paciente no encontrado.'); return; }
         const p = body.paciente;
+        setAccesoClinico(!!body.accesoClinico);
         setValores({
           nombre: p.nombre ?? '', apellido: p.apellido ?? '', documento: p.documento ?? '',
           fechaNacimiento: p.fecha_nacimiento ?? '', sexo: p.sexo,
@@ -53,7 +55,7 @@ export default function EditarPacientePage() {
 
       {error && <p className="text-[13px] text-fase-reset">{error}</p>}
       {!error && !valores && <p className="text-[13px] text-choco-soft">Cargando…</p>}
-      {valores && <PacienteForm valoresIniciales={valores} onSubmit={guardar} textoBoton="Guardar cambios" />}
+      {valores && <PacienteForm valoresIniciales={valores} onSubmit={guardar} textoBoton="Guardar cambios" mostrarClinico={accesoClinico} />}
     </div>
   );
 }

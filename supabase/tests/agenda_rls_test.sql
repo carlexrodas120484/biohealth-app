@@ -128,5 +128,13 @@ reset role;
 -- ---------- ANÓNIMO ----------
 select set_config('request.jwt.claims', '', false);
 set role anon;
-do $$ begin if (select count(*) from turnos) + (select count(*) from pagos) + (select count(*) from pacientes) > 0 then raise exception 'FALLO anon ve datos'; end if; raise notice 'OK anon sin datos'; end $$;
+do $$ begin
+  if (select count(*) from turnos) + (select count(*) from pagos) > 0 then raise exception 'FALLO anon ve datos'; end if;
+  begin
+    perform count(*) from pacientes;
+    raise exception 'FALLO anon consulta pacientes';
+  exception when insufficient_privilege then null;
+  end;
+  raise notice 'OK anon sin datos';
+end $$;
 reset role;

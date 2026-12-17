@@ -56,7 +56,7 @@ async function contexto(id: string) {
   if ('error' in tenant) return { error: tenant.error };
 
   const { data: paciente, error } = await supabase
-    .from('pacientes')
+    .from('pacientes_clinicos')
     .select('id, nombre, apellido, documento, fecha_nacimiento, sexo, telefono, motivo_consulta, antecedentes_personales, medicamentos_actuales, alergias')
     .eq('id', id)
     .eq('tenant_id', tenant.tenantId)
